@@ -37,7 +37,8 @@ jobs:
             libglu1-mesa-dev \
             librtaudio-dev \
             librtmidi-dev \
-            libglm-dev
+            libglm-dev \
+            nlohmann-json3-dev
 
       - name: Configure CMake (${{ matrix.build_type }})
         run: |
