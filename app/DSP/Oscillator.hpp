@@ -2,6 +2,8 @@
 
 #include <atomic>
 #include <string>
+#include <nlohmann/json.hpp>
+using json = nlohmann::json;
 
 #define RELAXED std::memory_order_relaxed
 
@@ -31,13 +33,15 @@ public:
         waveform.store(static_cast<int>(Waveform::SINE), RELAXED);
         gain = 0.1;
     }
+    nlohmann::json serialize() const;
+    void deserialize(const nlohmann::json& json);
     std::atomic<int> offset_semitones{0};
     std::atomic<int> offset_cents{0};
     std::atomic<float> gain;
     std::atomic<size_t> waveform;
     std::atomic<float> drive = 1.0f;
 
-    Waveform getWafeform() const;
+    Waveform getWaveform() const;
 
     float process(float frequency, float& phase);
 

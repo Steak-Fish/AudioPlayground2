@@ -23,6 +23,8 @@ struct ADSR_Envelope {
     float update(ADSR_Envelope_State& state);
     
     void render();
+    json serialize() const;
+    void deserialize(const json& j);
 
 };
 

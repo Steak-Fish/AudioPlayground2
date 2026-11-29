@@ -20,15 +20,6 @@ add_subdirectory(libs/rtaudio)
 add_subdirectory(libs/rtmidi)
 add_subdirectory(libs/Nova-Engine)
 
-set(IMGUI_KNOBS_SRC
-    libs/imgui-knobs/imgui-knobs.cpp
-)
-
-add_library(imgui-knobs STATIC ${IMGUI_KNOBS_SRC})
-target_include_directories(imgui-knobs PUBLIC
-    libs/imgui-knobs
-)
-
 set(SOURCE_FILES
     src/main.cpp
     DSP/Oscillator.cpp
@@ -38,6 +29,33 @@ set(SOURCE_FILES
     Instruments/NOscillator.cpp
     Playground/Audio.cpp
     Playground/Playground.cpp
+)
+
+# ImPlot static library
+add_library(implot STATIC
+    libs/implot/implot.cpp
+    libs/implot/implot_items.cpp
+)
+
+target_include_directories(implot PUBLIC
+    libs/implot
+)
+
+target_link_libraries(implot PUBLIC
+    nova-engine
+)
+
+# ImGui knobs static library
+add_library(imgui-knobs STATIC
+    libs/imgui-knobs/imgui-knobs.cpp
+)
+
+target_include_directories(imgui-knobs PUBLIC
+    libs/imgui-knobs
+)
+
+target_link_libraries(imgui-knobs PUBLIC
+    nova-engine
 )
 
 add_executable(${PROJECT_NAME} ${SOURCE_FILES})
@@ -54,18 +72,18 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     libs/rtmidi
 )
 
-
 set_target_properties(${PROJECT_NAME} PROPERTIES
     BUILD_RPATH "$ORIGIN"
     INSTALL_RPATH "$ORIGIN"
 )
 
-target_link_libraries(imgui-knobs PRIVATE nova-engine)
 target_link_libraries(${PROJECT_NAME} PRIVATE nova-engine)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
-    imgui-knobs
+    nova-engine    
     rtaudio
+    implot
+    imgui-knobs
     rtmidi
     glfw
     OpenGL::GL

@@ -7,42 +7,43 @@
 #include "Pitch.hpp"
 
 Oscillator::Oscillator(Waveform wf, float g)
-    : gain(g), waveform(static_cast<size_t>(wf)) {}
+    : gain(g), waveform(static_cast<size_t>(wf)) {
+}
 
-Waveform Oscillator::getWafeform() const {
+Waveform Oscillator::getWaveform() const {
     return static_cast<Waveform>(waveform.load(RELAXED));
 }
 
 float Oscillator::process(float frequency, float& phase) {
-    if(gain.load(RELAXED) == 0.0f) {
+    if (gain.load(RELAXED) == 0.0f) {
         return 0.0f;
     }
     // Simple sine wave oscillator
     float freq = frequency;
-    freq = transposeSemitones(freq, offset_semitones.load(RELAXED));
-    freq = transposeCents(freq, offset_cents.load(RELAXED));
-    float g = gain.load(RELAXED);
+    freq       = transposeSemitones(freq, offset_semitones.load(RELAXED));
+    freq       = transposeCents(freq, offset_cents.load(RELAXED));
+    float g    = gain.load(RELAXED);
 
     float sample;
 
-    switch(getWafeform()) {
-    case Waveform::SINE:
-        sample = std::sin(2.0f * M_PI * phase);
-        break;
-    case Waveform::SQUARE:
-        sample = (std::fmod(std::floor(2.0 * phase), 2.0) * 2.0) - 1.0;
-        break;
-    case Waveform::SAW:
-        sample = std::fmod(2 * phase, 2) - 1;
-        break;
-    case Waveform::TRIANGLE:
-        sample = 4.0f * std::fabs(phase - 0.5f) - 1.0f;
-        break;
-    case Waveform::TANH:
-        sample = std::tanh(drive * std::sin(2.0f * M_PI * phase));
-        break;
-    default:
-        sample = 0;
+    switch (getWaveform()) {
+        case Waveform::SINE:
+            sample = std::sin(2.0f * M_PI * phase);
+            break;
+        case Waveform::SQUARE:
+            sample = (std::fmod(std::floor(2.0 * phase), 2.0) * 2.0) - 1.0;
+            break;
+        case Waveform::SAW:
+            sample = std::fmod(2 * phase, 2) - 1;
+            break;
+        case Waveform::TRIANGLE:
+            sample = 4.0f * std::fabs(phase - 0.5f) - 1.0f;
+            break;
+        case Waveform::TANH:
+            sample = std::tanh(drive * std::sin(2.0f * M_PI * phase));
+            break;
+        default:
+            sample = 0;
     }
 
     phase += freq / 48000.0f;
@@ -69,7 +70,7 @@ void Oscillator::render() {
     }
     ImGui::SameLine();
 
-    Waveform wf = static_cast<Waveform>(waveform.load(std::memory_order_relaxed));
+    Waveform    wf       = static_cast<Waveform>(waveform.load(std::memory_order_relaxed));
     std::string wfString = waveformToString(wf);
 
     if (wf == Waveform::TANH) {
@@ -98,17 +99,54 @@ void Oscillator::render() {
 
 std::string waveformToString(Waveform waveform) {
     switch (waveform) {
-    case Waveform::SINE:
-        return ("Sine");
-    case Waveform::SAW:
-        return ("Saw");
-    case Waveform::SQUARE:
-        return ("Square");
-    case Waveform::TRIANGLE:
-        return ("Triangle");
-    case Waveform::TANH:
-        return ("Tanh");
-    default:
-        return ("Undefined");
+        case Waveform::SINE:
+            return ("Sine");
+        case Waveform::SAW:
+            return ("Saw");
+        case Waveform::SQUARE:
+            return ("Square");
+        case Waveform::TRIANGLE:
+            return ("Triangle");
+        case Waveform::TANH:
+            return ("Tanh");
+        default:
+            return ("Undefined");
     }
+}
+
+Waveform waveformFromString(const std::string& waveform) {
+    if (waveform == "Sine")
+        return Waveform::SINE;
+    if (waveform == "Saw")
+        return Waveform::SAW;
+    if (waveform == "Square")
+        return Waveform::SQUARE;
+    if (waveform == "Triangle")
+        return Waveform::TRIANGLE;
+    if (waveform == "Tanh")
+        return Waveform::TANH;
+
+    return Waveform::SINE; // fallback
+}
+
+json Oscillator::serialize() const {
+    json j = {
+        {"waveform", waveformToString(getWaveform())},
+        {"gain", gain.load(RELAXED)},
+        {"offset_semitones", offset_semitones.load(RELAXED)},
+        {"offset_cents", offset_cents.load(RELAXED)}};
+
+    if (getWaveform() == Waveform::TANH) {
+        j["drive"] = drive.load(RELAXED);
+    }
+
+    return j;
+}
+
+void Oscillator::deserialize(const json& j) {
+    waveform.store(static_cast<size_t>(waveformFromString(j.value("waveform", "Sine"))), RELAXED);
+    gain.store(j.value("gain", 0.1f), RELAXED);
+    if(getWaveform() == Waveform::TANH) drive.store(j.value("drive", 1.0f), RELAXED);
+    offset_semitones.store(j.value("offset_semitones", 0), RELAXED);
+    offset_cents.store(j.value("offset_cents", 0), RELAXED);
 }

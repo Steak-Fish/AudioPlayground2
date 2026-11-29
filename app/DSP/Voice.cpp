@@ -51,6 +51,6 @@ float getAmplitude(int velocity) {
     return static_cast<float>(velocity) / 127.0f;
 }
 
-float Voice::process() {
-    return 0.0f;
+StereoPair Voice::process() {
+    return StereoPair();
 }

@@ -9,24 +9,26 @@ NOscillator::NOscillator(int size) {
 
     oscillators.reserve(size);
     for (int i = 0; i < size; ++i) {
-        oscillators.push_back(Oscillator(Waveform::SAW, 1.0f / (float) size));
+        oscillators.push_back(Oscillator(Waveform::SAW, 1.0f / (float)size));
     }
 
-    for(int i = 0; i < 30; ++i) {
-        voices.push_back(new NOscillatorVoice(envelope, oscillators));
+    for (int i = 0; i < 30; ++i) {
+        voices.push_back(new NOscillatorVoice(envelope, oscillators, unisonVoices, unisonDetune));
     }
 }
 
-float NOscillator::process() {
-    if(mute.load(RELAXED)) {
-        return 0.0f;
+StereoPair NOscillator::process() {
+    if (mute.load(RELAXED)) {
+        return {0.0f, 0.0f};
     }
-    float mixedSample = 0.0f;
+    StereoPair mixedSample;
     for (auto& voice : voices) {
         mixedSample += voice->process();
     }
-    mixedSample /= static_cast<float>(voices.size()); // Normalize
-    return mixedSample * gain.load(RELAXED);
+    mixedSample /= static_cast<float>(voices.size()); // Normalize and apply gain
+    mixedSample *= gain.load(RELAXED);
+
+    return mixedSample;
 }
 
 void NOscillator::render() {
@@ -35,7 +37,7 @@ void NOscillator::render() {
     bool muted = mute.load(RELAXED);
     ImGui::Checkbox("Muted##N-Oscillator", &muted);
     mute.store(muted, RELAXED);
-    
+
     ImGui::Checkbox("Editing##N-Oscillator", &editing);
     ImGui::EndGroup();
 
@@ -48,41 +50,135 @@ void NOscillator::render() {
     if (editing) {
         ImGui::Begin("N-Oscillator Editor");
         envelope.render();
-        for(size_t i = 0; i < oscillators.size(); ++i) {
+        for (size_t i = 0; i < oscillators.size(); ++i) {
             ImGui::PushID(static_cast<int>(i));
             ImGui::Text("Oscillator %zu", i);
             oscillators[i].render();
             ImGui::Separator();
             ImGui::PopID();
         }
+
+        if (ImGui::Button("Save")) {
+            json j;
+            serialize(j);
+
+            std::ofstream file("preset.json");
+            file << j.dump(4);
+        }
+
+        ImGui::SameLine();
+
+        if (ImGui::Button("Load")) {
+
+            std::ifstream file("preset.json");
+
+            json j;
+            file >> j;
+            deserialize(j);
+        }
         ImGui::End();
     }
-    
 }
 
-NOscillatorVoice::NOscillatorVoice(ADSR_Envelope& env, std::vector<Oscillator>& oscillators)
-: Voice(env), oscillators(oscillators) {
+NOscillatorVoice::NOscillatorVoice(
+    ADSR_Envelope&             env,
+    std::vector<Oscillator>&   oscillators,
+    std::atomic<unsigned int>& unisonVoices,
+    std::atomic<float>&        unisonDetune)
+    : Voice(env),
+      oscillators(oscillators),
+      unisonVoices(unisonVoices),
+      unisonDetune(unisonDetune) {
+    states.resize(oscillators.size());
 
-    phases.resize(oscillators.size(), 0.0f);
+    updateUnison();
 }
 
-float NOscillatorVoice::process() {
+void NOscillatorVoice::updateUnison() {
+    unsigned int count = unisonVoices.load(RELAXED);
+
+    for (auto& osc : states) {
+        if (osc.voices.size() != count) {
+            osc.voices.resize(count);
+
+            for (auto& voice : osc.voices) {
+                voice.phaseLeft  = 0.0f;
+                voice.phaseRight = 0.0f;
+
+                const float detune = unisonDetune.load(RELAXED);
+                const float amount = ((float)rand() / RAND_MAX * 2.0f - 1.0f) * detune;
+
+                voice.detuneLeft  = amount;
+                voice.detuneRight = -amount;
+            }
+        }
+    }
+}
+
+StereoPair NOscillatorVoice::process() {
+    updateUnison();
     float envelopeAmp = envelope.update(state);
 
-    if(state.stage == ADSR_Envelope::Stage::Idle) {
-        return 0.0f;
+    if (state.stage == ADSR_Envelope::Stage::Idle) {
+        return {0.0f, 0.0f};
     }
-    float mixedSample = 0.0f;
-    unsigned int index = 0;
-    for (auto& osc : oscillators) {
-        mixedSample += osc.process(frequency, phases[index]);
-        ++index;
+
+    float left  = 0.0f;
+    float right = 0.0f;
+
+    float count = 0.0f;
+
+    for (size_t i = 0; i < oscillators.size(); ++i) {
+        auto& osc = oscillators[i];
+
+        for (auto& unison : states[i].voices) {
+            float freqLeft  = frequency * (1.0f + unison.detuneLeft);
+            float freqRight = frequency * (1.0f + unison.detuneRight);
+
+            left += osc.process(freqLeft, unison.phaseLeft);
+            right += osc.process(freqRight, unison.phaseRight);
+
+            count += 1.0f;
+        }
     }
-    mixedSample /= static_cast<float>(oscillators.size());
-    return mixedSample * velocity * envelopeAmp;
+
+    float amp = velocity * envelopeAmp / count;
+
+    return {
+        left * amp,
+        right * amp};
 }
 
 void NOscillatorVoice::startNote(int note, int velocity) {
     Voice::startNote(note, velocity);
-    std::fill(phases.begin(), phases.end(), 0.0f);
+
+    for (auto& oscState : states) {
+        for (auto& unison : oscState.voices) {
+            float phase  = phaseDist(rng);
+            float offset = phaseDist(rng) * 0.25f - 0.125f;
+
+            unison.phaseLeft  = std::fmod(phase - offset + 1.0f, 1.0f);
+            unison.phaseRight = std::fmod(phase + offset + 1.0f, 1.0f);
+        }
+    }
+}
+
+void NOscillator::serialize(json& j) const {
+    Instrument::serialize(j);
+
+    j["oscillators"] = json::array();
+
+    for (auto& osc : oscillators) {
+        j["oscillators"].push_back(osc.serialize());
+    }
+}
+
+void NOscillator::deserialize(const json& j) {
+    Instrument::deserialize(j);
+
+    auto& oscs = j["oscillators"];
+
+    for (size_t i = 0; i < oscs.size(); i++) {
+        oscillators[i].deserialize(oscs[i]);
+    }
 }

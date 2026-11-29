@@ -2,6 +2,27 @@
 
 #include <iostream>
 
+constexpr unsigned int PresetFileVersion = 1;
+
+void Instrument::serialize(json& j) const {
+    j["name"]    = name;
+    j["version"] = PresetFileVersion;
+    j["gain"]    = gain.load();
+
+    j["envelope"] = envelope.serialize();
+}
+
+void Instrument::deserialize(const json& j) {
+    name = j.value("name", "Unnamed instrument");
+    if (j["version"] != PresetFileVersion) {
+        std::cout << "Preset version is invalid, continue with caution." << std::endl;
+    }
+    gain.store(j.value("gain", 0.5f), RELAXED);
+    if (j.contains("envelope")) {
+        envelope.deserialize(j["envelope"]);
+    }
+}
+
 void Instrument::panic() {
     for (auto& voice : voices) {
         voice->panic();

@@ -13,7 +13,7 @@
 class Playground {
 public:
 
-    NOscillator instrument{3};
+    NOscillator instrument{5};
 
     void process(float* out, unsigned int nFrames);
     void noteOn(int midiNote, float velocity);
@@ -22,6 +22,6 @@ public:
     void render();
 
 private:
+    DebugBuffer debugBuffer{ (size_t) sampleRate / 20}; // 50 ms or so
     Audio audio{this};
-    DebugBuffer debugBuffer{bufferFrames};
 };

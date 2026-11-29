@@ -13,7 +13,7 @@ public:
     virtual void startNote(int note, int velocity);
     virtual void stopNote();
     virtual bool isActive() const;
-    virtual float process();
+    virtual StereoPair process();
     void panic();
 
 protected:
