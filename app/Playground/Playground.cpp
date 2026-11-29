@@ -7,18 +7,16 @@
 #include "imgui-knobs.hpp"
 #include "implot.h"
 
-void Playground::process(float* out, unsigned int nFrames) {
+Playground::Playground(bool startAudio) {
+    if (startAudio) {
+        audio = std::make_unique<Audio>(this);
+    }
+}
 
-    //if(!instrument) return;
-
-    for (unsigned int i = 0; i < nFrames; i++) {
-
-        StereoPair sample = instrument.process();
-
-        debugBuffer.write(sample);
-
-        out[i * 2 + 0] = sample.left;  //gain.load(RELAXED); // L
-        out[i * 2 + 1] = sample.right; //gain.load(RELAXED); // R
+void Playground::processBuffer(float* out, unsigned int nFrames) {
+    instrument.processBuffer(out, nFrames);
+    for (unsigned int i = 0; i < nFrames; ++i) {
+        debugBuffer.write({out[i * 2], out[i * 2 + 1]});
     }
 };
 
@@ -36,7 +34,9 @@ void Playground::render() {
 
     //ImGui::Text("Sample Rate: %.1f", sampleRate);
 
-    audio.render();
+    if (audio) {
+        audio->render();
+    }
     instrument.render();
 
     std::vector<StereoPair> waveform;

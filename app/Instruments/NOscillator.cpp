@@ -3,7 +3,13 @@
 #include "imgui.h"
 #include "imgui-knobs.hpp"
 
+#include <algorithm>
+#include <array>
 #include <stdexcept>
+
+namespace {
+constexpr size_t MAX_PROCESS_CHUNK = 256;
+}
 
 NOscillator::NOscillator(int size) {
 
@@ -12,23 +18,46 @@ NOscillator::NOscillator(int size) {
         oscillators.push_back(Oscillator(Waveform::SAW, 1.0f / (float)size));
     }
 
+    blockParameters.resize(oscillators.size());
     for (int i = 0; i < 30; ++i) {
-        voices.push_back(new NOscillatorVoice(envelope, oscillators, unisonVoices, unisonDetune));
+        voices.push_back(new NOscillatorVoice(
+            envelope, oscillators, blockParameters, unisonVoices, unisonDetune));
     }
 }
 
-StereoPair NOscillator::process() {
+void NOscillator::processBuffer(float* output, unsigned int nFrames) {
+    std::fill_n(output, static_cast<size_t>(nFrames) * 2, 0.0f);
     if (mute.load(RELAXED)) {
-        return {0.0f, 0.0f};
+        return;
     }
-    StereoPair mixedSample;
-    for (auto& voice : voices) {
-        mixedSample += voice->process();
-    }
-    mixedSample /= static_cast<float>(voices.size()); // Normalize and apply gain
-    mixedSample *= gain.load(RELAXED);
 
-    return mixedSample;
+    for (size_t i = 0; i < oscillators.size(); ++i) {
+        blockParameters[i] = oscillators[i].snapshotBlockParameters();
+    }
+
+    for (auto& voice : voices) {
+        voice->processBuffer(output, nFrames);
+    }
+
+    const float outputGain = voices.empty()
+                                 ? 0.0f
+                                 : gain.load(RELAXED) /
+                                       static_cast<float>(voices.size());
+    for (size_t i = 0; i < static_cast<size_t>(nFrames) * 2; ++i) {
+        output[i] *= outputGain;
+    }
+}
+
+void NOscillator::setWaveform(size_t index, Waveform waveform) {
+    oscillators.at(index).waveform.store(
+        static_cast<size_t>(waveform), RELAXED);
+}
+
+void NOscillator::setOscillatorTransposition(
+    size_t index, int semitones, int cents) {
+    auto& oscillator = oscillators.at(index);
+    oscillator.offset_semitones.store(semitones, RELAXED);
+    oscillator.offset_cents.store(cents, RELAXED);
 }
 
 void NOscillator::render() {
@@ -83,10 +112,12 @@ void NOscillator::render() {
 NOscillatorVoice::NOscillatorVoice(
     ADSR_Envelope&             env,
     std::vector<Oscillator>&   oscillators,
+    std::vector<Oscillator::BlockParameters>& blockParameters,
     std::atomic<unsigned int>& unisonVoices,
     std::atomic<float>&        unisonDetune)
     : Voice(env),
       oscillators(oscillators),
+      blockParameters(blockParameters),
       unisonVoices(unisonVoices),
       unisonDetune(unisonDetune) {
     states.resize(oscillators.size());
@@ -115,38 +146,65 @@ void NOscillatorVoice::updateUnison() {
     }
 }
 
-StereoPair NOscillatorVoice::process() {
+void NOscillatorVoice::processBuffer(float* output, unsigned int nFrames) {
     updateUnison();
-    float envelopeAmp = envelope.update(state);
-
-    if (state.stage == ADSR_Envelope::Stage::Idle) {
-        return {0.0f, 0.0f};
-    }
-
-    float left  = 0.0f;
-    float right = 0.0f;
 
     float count = 0.0f;
-
-    for (size_t i = 0; i < oscillators.size(); ++i) {
-        auto& osc = oscillators[i];
-
-        for (auto& unison : states[i].voices) {
-            float freqLeft  = frequency * (1.0f + unison.detuneLeft);
-            float freqRight = frequency * (1.0f + unison.detuneRight);
-
-            left += osc.process(freqLeft, unison.phaseLeft);
-            right += osc.process(freqRight, unison.phaseRight);
-
-            count += 1.0f;
-        }
+    for (const auto& oscState : states) {
+        count += static_cast<float>(oscState.voices.size());
     }
+    const float voiceGain = count == 0.0f ? 0.0f : velocity / count;
 
-    float amp = velocity * envelopeAmp / count;
+    std::array<float, MAX_PROCESS_CHUNK> amplitudes;
+    std::array<float, MAX_PROCESS_CHUNK * 2> voiceSamples;
 
-    return {
-        left * amp,
-        right * amp};
+    for (size_t offset = 0; offset < nFrames;) {
+        const size_t chunkFrames = std::min(
+            MAX_PROCESS_CHUNK, static_cast<size_t>(nFrames) - offset);
+        size_t activeFrames = 0;
+
+        for (; activeFrames < chunkFrames; ++activeFrames) {
+            const float envelopeAmp = envelope.update(state);
+            if (state.stage == ADSR_Envelope::Stage::Idle) {
+                break;
+            }
+            amplitudes[activeFrames] = envelopeAmp * voiceGain;
+        }
+
+        if (activeFrames > 0) {
+            float* chunkOutput = output + offset * 2;
+            std::fill_n(voiceSamples.data(), activeFrames * 2, 0.0f);
+
+            for (size_t i = 0; i < oscillators.size(); ++i) {
+                auto& osc = oscillators[i];
+
+                for (auto& unison : states[i].voices) {
+                    const float freqLeft =
+                        frequency * (1.0f + unison.detuneLeft);
+                    const float freqRight =
+                        frequency * (1.0f + unison.detuneRight);
+
+                    osc.processBuffer(
+                        blockParameters[i],
+                        freqLeft,
+                        freqRight,
+                        unison.phaseLeft,
+                        unison.phaseRight,
+                        voiceSamples.data(),
+                        activeFrames);
+                }
+            }
+
+            for (size_t i = 0; i < activeFrames; ++i) {
+                const float amplitude = amplitudes[i];
+                chunkOutput[i * 2] += voiceSamples[i * 2] * amplitude;
+                chunkOutput[i * 2 + 1] +=
+                    voiceSamples[i * 2 + 1] * amplitude;
+            }
+        }
+
+        offset += chunkFrames;
+    }
 }
 
 void NOscillatorVoice::startNote(int note, int velocity) {

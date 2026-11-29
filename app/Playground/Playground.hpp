@@ -4,6 +4,7 @@
 #include <vector>
 #include <array>
 #include <cmath>
+#include <memory>
 
 #include "Instrument.hpp"
 #include "DebugBuffer.hpp"
@@ -13,9 +14,11 @@
 class Playground {
 public:
 
+    explicit Playground(bool startAudio = true);
+
     NOscillator instrument{5};
 
-    void process(float* out, unsigned int nFrames);
+    void processBuffer(float* out, unsigned int nFrames);
     void noteOn(int midiNote, float velocity);
     void noteOff(int midiNote);
 
@@ -23,5 +26,5 @@ public:
 
 private:
     DebugBuffer debugBuffer{ (size_t) sampleRate / 20}; // 50 ms or so
-    Audio audio{this};
+    std::unique_ptr<Audio> audio;
 };

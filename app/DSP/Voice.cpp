@@ -50,7 +50,3 @@ float noteNumberToPitch(int note) {
 float getAmplitude(int velocity) {
     return static_cast<float>(velocity) / 127.0f;
 }
-
-StereoPair Voice::process() {
-    return StereoPair();
-}

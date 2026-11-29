@@ -110,7 +110,7 @@ int Audio::audioCallback(
     auto *buffer = static_cast<float *>(outputBuffer);
     auto *playground  = static_cast<Playground *>(userData);
 
-    playground->process(buffer, nBufferFrames);
+    playground->processBuffer(buffer, nBufferFrames);
 
     return 0;
 }

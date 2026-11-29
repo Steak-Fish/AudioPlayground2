@@ -6,6 +6,39 @@
 #include "imgui-knobs.hpp"
 #include "Pitch.hpp"
 
+constexpr float SAMPLE_RATE_INV = 1.0f / 48000.0f;
+constexpr float TWO_PI          = 6.2831853071795864769f;
+
+namespace {
+
+float waveformSample(Waveform waveform, float phase, float drive) {
+    switch (waveform) {
+        case Waveform::SINE:
+            return std::sin(TWO_PI * phase);
+        case Waveform::SQUARE:
+            return phase < 0.5f ? -1.0f : 1.0f;
+        case Waveform::SAW:
+            return 2.0f * phase - 1.0f;
+        case Waveform::TRIANGLE:
+            return 4.0f * std::fabs(phase - 0.5f) - 1.0f;
+        case Waveform::TANH:
+            return std::tanh(drive * std::sin(TWO_PI * phase));
+        default:
+            return 0.0f;
+    }
+}
+
+void advancePhase(float& phase, float increment) {
+    phase += increment;
+    if (phase >= 1.0f) {
+        phase -= 1.0f;
+    } else if (phase < 0.0f) {
+        phase += 1.0f;
+    }
+}
+
+} // namespace
+
 Oscillator::Oscillator(Waveform wf, float g)
     : gain(g), waveform(static_cast<size_t>(wf)) {
 }
@@ -14,42 +47,57 @@ Waveform Oscillator::getWaveform() const {
     return static_cast<Waveform>(waveform.load(RELAXED));
 }
 
-float Oscillator::process(float frequency, float& phase) {
-    if (gain.load(RELAXED) == 0.0f) {
-        return 0.0f;
-    }
-    // Simple sine wave oscillator
-    float freq = frequency;
-    freq       = transposeSemitones(freq, offset_semitones.load(RELAXED));
-    freq       = transposeCents(freq, offset_cents.load(RELAXED));
-    float g    = gain.load(RELAXED);
+Oscillator::BlockParameters Oscillator::snapshotBlockParameters() {
+    BlockParameters parameters;
+    parameters.gain = gain.load(std::memory_order_relaxed);
+    parameters.waveform = static_cast<Waveform>(
+        waveform.load(std::memory_order_relaxed));
 
-    float sample;
+    const int semitones = offset_semitones.load(std::memory_order_relaxed);
+    const int cents = offset_cents.load(std::memory_order_relaxed);
+    parameters.drive = parameters.waveform == Waveform::TANH
+                           ? drive.load(std::memory_order_relaxed)
+                           : 1.0f;
 
-    switch (getWaveform()) {
-        case Waveform::SINE:
-            sample = std::sin(2.0f * M_PI * phase);
-            break;
-        case Waveform::SQUARE:
-            sample = (std::fmod(std::floor(2.0 * phase), 2.0) * 2.0) - 1.0;
-            break;
-        case Waveform::SAW:
-            sample = std::fmod(2 * phase, 2) - 1;
-            break;
-        case Waveform::TRIANGLE:
-            sample = 4.0f * std::fabs(phase - 0.5f) - 1.0f;
-            break;
-        case Waveform::TANH:
-            sample = std::tanh(drive * std::sin(2.0f * M_PI * phase));
-            break;
-        default:
-            sample = 0;
+    if (semitones != cachedSemitones || cents != cachedCents) {
+        cachedPitchMultiplier = transposeCents(
+            transposeSemitones(1.0f, semitones),
+            static_cast<float>(cents));
+        cachedSemitones = semitones;
+        cachedCents = cents;
     }
 
-    phase += freq / 48000.0f;
-    if (phase >= 1.0f) phase -= 1.0f;
+    parameters.pitchMultiplier = cachedPitchMultiplier;
+    return parameters;
+}
 
-    return sample * g;
+void Oscillator::processBuffer(
+    const BlockParameters& parameters,
+    float frequencyLeft,
+    float frequencyRight,
+    float& phaseLeft,
+    float& phaseRight,
+    float* output,
+    size_t nFrames) {
+    if (parameters.gain == 0.0f) {
+        return;
+    }
+
+    frequencyLeft *= parameters.pitchMultiplier;
+    frequencyRight *= parameters.pitchMultiplier;
+    const float incrementLeft = frequencyLeft * SAMPLE_RATE_INV;
+    const float incrementRight = frequencyRight * SAMPLE_RATE_INV;
+
+    for (size_t i = 0; i < nFrames; ++i) {
+        output[i * 2] +=
+            waveformSample(parameters.waveform, phaseLeft, parameters.drive) *
+            parameters.gain;
+        output[i * 2 + 1] +=
+            waveformSample(parameters.waveform, phaseRight, parameters.drive) *
+            parameters.gain;
+        advancePhase(phaseLeft, incrementLeft);
+        advancePhase(phaseRight, incrementRight);
+    }
 }
 
 void Oscillator::render() {
@@ -146,7 +194,7 @@ json Oscillator::serialize() const {
 void Oscillator::deserialize(const json& j) {
     waveform.store(static_cast<size_t>(waveformFromString(j.value("waveform", "Sine"))), RELAXED);
     gain.store(j.value("gain", 0.1f), RELAXED);
-    if(getWaveform() == Waveform::TANH) drive.store(j.value("drive", 1.0f), RELAXED);
+    if (getWaveform() == Waveform::TANH) drive.store(j.value("drive", 1.0f), RELAXED);
     offset_semitones.store(j.value("offset_semitones", 0), RELAXED);
     offset_cents.store(j.value("offset_cents", 0), RELAXED);
 }

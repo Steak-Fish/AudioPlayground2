@@ -2,13 +2,17 @@
 #include <iostream>
 #include <cmath>
 #include <atomic>
-#include <iostream>
 #include <thread>
 
 #include "Playground.hpp"
 #include "imgui.h"
 #include "engine.hpp"
 #include "implot.h"
+
+#include <chrono>
+#include <iomanip>
+#include <vector>
+#include <numeric>
 
 void gameLogic(const Nova::FrameCtx&, void* userData) {
     Playground& playground = *reinterpret_cast<Playground*>(userData);
@@ -18,8 +22,8 @@ void gameLogic(const Nova::FrameCtx&, void* userData) {
 
 int main(void) {
 
-    Nova::EngineConfig config;
     Playground         playground = Playground();
+    Nova::EngineConfig config;
     config.userData               = &playground;
     config.appMajorVer            = 2;
     config.appMinorVer            = 3;

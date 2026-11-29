@@ -28,6 +28,13 @@ std::string waveformToString(Waveform waveform);
 
 class Oscillator {
 public:
+    struct BlockParameters {
+        Waveform waveform = Waveform::SINE;
+        float gain = 0.1f;
+        float drive = 1.0f;
+        float pitchMultiplier = 1.0f;
+    };
+
     Oscillator(Waveform waveform, float gain);
     Oscillator() {
         waveform.store(static_cast<int>(Waveform::SINE), RELAXED);
@@ -43,7 +50,15 @@ public:
 
     Waveform getWaveform() const;
 
-    float process(float frequency, float& phase);
+    BlockParameters snapshotBlockParameters();
+    void processBuffer(
+        const BlockParameters& parameters,
+        float frequencyLeft,
+        float frequencyRight,
+        float& phaseLeft,
+        float& phaseRight,
+        float* output,
+        size_t nFrames);
 
     Oscillator(const Oscillator&) = delete;            // no copying
     Oscillator& operator=(const Oscillator&) = delete;
@@ -52,8 +67,18 @@ public:
     Oscillator(Oscillator&& other) noexcept
         : offset_semitones(other.offset_semitones.load(std::memory_order_relaxed)),
           offset_cents(other.offset_cents.load(std::memory_order_relaxed)),
-          gain(other.gain.load(std::memory_order_relaxed)) {}
+          gain(other.gain.load(std::memory_order_relaxed)),
+          waveform(other.waveform.load(std::memory_order_relaxed)),
+          drive(other.drive.load(std::memory_order_relaxed)),
+          cachedSemitones(other.cachedSemitones),
+          cachedCents(other.cachedCents),
+          cachedPitchMultiplier(other.cachedPitchMultiplier) {}
     Oscillator& operator=(Oscillator&&) = default;
 
     void render();
+
+private:
+    int   cachedSemitones       = 0;
+    int   cachedCents           = 0;
+    float cachedPitchMultiplier = 1.0f;
 };

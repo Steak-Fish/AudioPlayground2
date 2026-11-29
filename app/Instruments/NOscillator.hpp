@@ -11,13 +11,17 @@
 class NOscillator : public Instrument {
 public:
     NOscillator(int size);
-    StereoPair process() override;
+    void       processBuffer(float* output, unsigned int nFrames) override;
     void       render() override;
+    void       setWaveform(size_t index, Waveform waveform);
+    void       setOscillatorTransposition(
+        size_t index, int semitones, int cents);
     void       serialize(json& j) const override;
     void       deserialize(const json& j);
 
 private:
-    std::vector<Oscillator> oscillators;
+    std::vector<Oscillator>               oscillators;
+    std::vector<Oscillator::BlockParameters> blockParameters;
 
     std::atomic<unsigned int> unisonVoices{4};
     std::atomic<float>        unisonDetune{0.008f};
@@ -28,11 +32,12 @@ public:
     NOscillatorVoice(
         ADSR_Envelope&             env,
         std::vector<Oscillator>&   oscillators,
+        std::vector<Oscillator::BlockParameters>& blockParameters,
         std::atomic<unsigned int>& unisonVoices,
         std::atomic<float>&        unisonDetune);
 
     void       startNote(int note, int velocity) override;
-    StereoPair process() override;
+    void       processBuffer(float* output, unsigned int nFrames) override;
     void       updateUnison();
 
 private:
@@ -48,6 +53,7 @@ private:
     };
 
     std::vector<Oscillator>& oscillators;
+    std::vector<Oscillator::BlockParameters>& blockParameters;
     std::vector<OscState>    states;
 
     std::atomic<unsigned int>& unisonVoices;

@@ -8,7 +8,7 @@
 class Instrument {
 public:
     Instrument()                 = default;
-    virtual StereoPair process() = 0;
+    virtual void processBuffer(float* output, unsigned int nFrames) = 0;
     virtual void       render()  = 0;
     virtual void       serialize(json& j) const;
     virtual void       deserialize(const json& j);
