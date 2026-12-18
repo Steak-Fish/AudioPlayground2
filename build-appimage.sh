@@ -33,10 +33,21 @@ EOF
 cat > "$APP_DIR/usr/share/icons/hicolor/scalable/apps/$APP_NAME.svg" <<'EOF'
 <svg xmlns="http://www.w3.org/2000/svg"
      width="256" height="256" viewBox="0 0 256 256">
-  <rect x="8" y="8" width="240" height="240" rx="48" fill="#202020"/>
+  <defs>
+    <linearGradient id="waveGradient"
+                    x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#55D6FF"/>
+      <stop offset="100%" stop-color="#916BFF"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240"
+        rx="48" fill="#202020"/>
   <path d="M40 128 H65 L85 75 L115 180 L145 95 L170 150 L190 128 H216"
-        fill="none" stroke="#ffffff" stroke-width="12"
-        stroke-linecap="round" stroke-linejoin="round"/>
+        fill="none"
+        stroke="url(#waveGradient)"
+        stroke-width="12"
+        stroke-linecap="round"
+        stroke-linejoin="round"/>
 </svg>
 EOF
 
