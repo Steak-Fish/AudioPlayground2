@@ -3,7 +3,7 @@ app/libs/imgui/
 **/bin/
 **/build/
 .venv/
-
-# Don't ask about it, it's an upcoming project that I'm working on
-DevBoard
-.artifacts/
+tools/
+.artifacts
+AudioPlayground2.AppDir
+dist/
